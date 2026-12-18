@@ -1,0 +1,5 @@
+.pio/
+.vscode/
+web/firmware.bin
+web/demo.wav
+__pycache__/
