@@ -16,4 +16,5 @@
 #define TFT_INVERSION_ON
 #define SPI_FREQUENCY  40000000
 #define SPI_READ_FREQUENCY 16000000
-#define USE_HSPI_PORT
+// Use the ESP32 Arduino core's default SPI host; forcing HSPI_HOST
+// breaks compilation with newer ESP32 Arduino cores.
