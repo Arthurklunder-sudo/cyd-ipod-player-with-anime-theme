@@ -1,13 +1,13 @@
 {
-  "name": "CYD iPod Player Beta 0.1",
-  "version": "0.1.0",
+  "name": "CYD iPod Player Beta 0.2",
+  "version": "0.2.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32",
       "parts": [
         {
-          "path": "https://github.com/Arthurklunder-sudo/cyd-ipod-player-with-anime-theme/releases/download/beta-0.1/firmware-merged.bin",
+          "path": "https://github.com/Arthurklunder-sudo/cyd-ipod-player-with-anime-theme/releases/download/beta-0.2/firmware-merged.bin",
           "offset": 0
         }
       ]
