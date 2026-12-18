@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101126">
+  <title>NekoPod · CYD 2USB</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head>
+<body>
+  <main>
+    <div class="eyebrow"><span class="dot"></span> NEKOPOD / CYD</div>
+    <section class="hero">
+      <div>
+        <p class="edition">ANIME MUSIC PLAYER</p>
+        <h1>NekoPod</h1>
+        <p class="intro">Een anime-muziekspeler voor de CYD 2USB. Installeer de firmware rechtstreeks vanaf deze pagina.</p>
+        <esp-web-install-button manifest="manifest.json">
+          <button slot="activate">Installeer op CYD</button>
+          <span slot="unsupported">Gebruik Chrome of Edge op een computer.</span>
+          <span slot="not-allowed">Open deze pagina via HTTPS om te installeren.</span>
+        </esp-web-install-button>
+      </div>
+      <div class="portrait" aria-label="Zelfgetekend anime-personage">
+        <svg viewBox="0 0 160 190" role="img" aria-hidden="true">
+          <circle cx="80" cy="85" r="63" fill="none" stroke="#f178bc" stroke-width="2"/>
+          <path d="M14 190 49 130 80 119 113 130 148 190Z" fill="#52e1e0"/>
+          <path d="m51 130 29 44 31-44-31-12Z" fill="#252641"/>
+          <path d="M40 66 Q40 30 80 27 Q121 29 121 66 L117 105 Q103 132 80 135 Q53 126 43 103Z" fill="#ffdbad"/>
+          <path d="M26 94 31 51 58 21 91 15 128 43 135 100 118 82 110 47 83 57 67 45 45 72Z" fill="#ec77bc"/>
+          <path d="m91 15 37 28 7 57-17-18-8-35Z" fill="#ae70d8"/>
+          <ellipse cx="60" cy="87" rx="10" ry="13" fill="#fff5ed"/>
+          <ellipse cx="99" cy="87" rx="10" ry="13" fill="#fff5ed"/>
+          <ellipse cx="63" cy="88" rx="5" ry="10" fill="#51456e"/>
+          <ellipse cx="97" cy="88" rx="5" ry="10" fill="#51456e"/>
+          <circle cx="64" cy="83" r="2" fill="white"/><circle cx="98" cy="83" r="2" fill="white"/>
+          <path d="M73 113q7 6 14 0" fill="none" stroke="#a95769" stroke-width="2"/>
+          <path d="M44 103h12m48 0h12" stroke="#f178bc" stroke-width="3"/>
+        </svg>
+      </div>
+    </section>
+    <section class="guide">
+      <h2>Zo begin je</h2>
+      <ol>
+        <li>Sluit de CYD via USB aan op je computer.</li>
+        <li>Klik op installeren en kies de seriële poort van je CYD. Installeren kan bestaande gegevens op de ESP32 wissen.</li>
+        <li>Kalibreer het scherm door de drie kruisen aan te raken.</li>
+        <li>Zet je eigen MP3- of WAV-bestanden op een FAT32-microSD, in de hoofdmap of in <code>Music</code>.</li>
+      </ol>
+      <p>Je kunt ook de <a href="demo.wav" download>zelfgemaakte demomelodie</a> op de kaart zetten.</p>
+    </section>
+    <footer>Voor ESP32-2432S028R met twee USB-poorten · <a href="https://github.com/Arthurklunder-sudo/cyd-ipod-player-with-anime-theme">Broncode</a></footer>
+  </main>
+</body>
+</html>
