@@ -415,7 +415,10 @@ void loop() {
   }
   if(output && millis()-gainTick>=12) {
     gainTick=millis();
-    float goal=powf(volume/100.0f,1.25f)*0.85f;
+    // The small onboard amplifier needs substantially more headroom.
+    // Keep Bluetooth's digital output level independent of the speaker.
+    const float maxGain=useBluetooth?0.85f:0.25f;
+    float goal=powf(volume/100.0f,1.25f)*maxGain;
     if(currentGain<goal) currentGain=min(goal,currentGain+0.015f);
     else if(currentGain>goal) currentGain=max(goal,currentGain-0.015f);
     output->SetGain(currentGain);
