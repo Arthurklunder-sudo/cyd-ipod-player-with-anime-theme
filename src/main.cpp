@@ -9,6 +9,7 @@
 #include <AudioOutputI2S.h>
 #include <driver/i2s.h>
 #include <math.h>
+#include "bt_audio.h"
 
 namespace {
 TFT_eSPI panel;
@@ -23,14 +24,23 @@ String paths[MAX_TRACKS];
 int count=0, selected=0, listPage=0, volume=65;
 bool cardReady=false, paused=false, calibrating=false, held=false;
 bool shuffle=false, repeatAll=false;
-enum Screen { PLAYER, LIBRARY, SETTINGS };
+enum Screen { PLAYER, LIBRARY, SETTINGS, BLUETOOTH };
 Screen screen=PLAYER;
 AudioFileSourceSD *source=nullptr;
-AudioOutputI2S *output=nullptr;
+AudioOutput *output=nullptr;
 AudioGenerator *decoder=nullptr;
 uint32_t lastProgress=0;
 uint32_t releaseStarted=0;
 int drawnPercent=-1;
+bool useBluetooth=false;
+float currentGain=0;
+uint32_t gainTick=0,btRevision=0;
+bool lastConnected=false;
+btAudio::Device btDevices[8];
+int btCount=0,btPage=0;
+bool pendingTap=false;
+int pendingX=0,pendingY=0;
+uint32_t tapTime=0;
 struct Calibration { float a,b,c,d,e,f; };
 Calibration cal{};
 int samples[3][2], calStep=0;
@@ -103,9 +113,10 @@ void nav() {
   const char *names[]={"Speler","Muziek","Instell."};
   for(int i=0;i<3;i++){
     int x=i*106+3;
-    box(x,204,102,33,screen==i?CARD:PANEL);
-    if(screen==i) lcd.drawFastHLine(x+20,205,62,PINK);
-    label(names[i],x+16,212,screen==i?CYAN:MUTED);
+    bool active=screen==i || (screen==BLUETOOTH && i==SETTINGS);
+    box(x,204,102,33,active?CARD:PANEL);
+    if(active) lcd.drawFastHLine(x+20,205,62,PINK);
+    label(names[i],x+16,212,active?CYAN:MUTED);
   }
   lcd.pushSprite(0,0);
 }
@@ -159,16 +170,36 @@ void library() {
 }
 void settings() {
   header("Instell.");
-  label("Volume",14,41);
-  box(15,66,45,34); label("-",31,69,CYAN);
-  label(String(volume)+"%",124,73,INK);
-  box(260,66,45,34); label("+",276,69,CYAN);
-  box(15,112,290,36); label("Aanraakscherm kalibreren",27,118);
-  box(15,154,290,36); label("Muziekkaart opnieuw lezen",27,160);
+  label("Volume",14,34,MUTED,1);
+  box(15,45,45,30); label("-",31,48,CYAN);
+  label(String(volume)+"%",132,49,INK);
+  box(260,45,45,30); label("+",276,48,CYAN);
+  box(15,82,140,30,!useBluetooth?CARD:PANEL);
+  box(165,82,140,30,useBluetooth?CARD:PANEL);
+  label("Speaker",43,86,!useBluetooth?CYAN:INK);
+  label("Bluetooth",190,86,useBluetooth?CYAN:INK);
+  box(15,119,290,26); label(btAudio::connected()?"Bluetooth verbonden":"Bluetooth koppelen",27,120);
+  box(15,151,290,23); label("Scherm kalibreren",27,151);
+  box(15,178,290,23); label("Muziekkaart opnieuw lezen",27,178);
+  nav();
+}
+void bluetoothScreen() {
+  header("Bluetooth");
+  label(btAudio::connected()?"Verbonden":"Zoekt naar audio...",12,33,CYAN,1);
+  if(!btCount) label("Zet je koptelefoon in koppelstand.",12,65,MUTED);
+  for(int row=0;row<4;row++) {
+    int i=btPage*4+row;
+    if(i>=btCount) break;
+    box(8,48+row*34,304,31,PANEL);
+    label(shortText(String(btDevices[i].name),29),18,50+row*34,INK);
+  }
+  box(8,184,90,18); label("< Terug",16,184,CYAN,1);
+  box(222,184,90,18); label("Verder >",229,184,CYAN,1);
   nav();
 }
 void render() {
-  if(screen==PLAYER) player(); else if(screen==LIBRARY) library(); else settings();
+  if(screen==PLAYER) player(); else if(screen==LIBRARY) library();
+  else if(screen==SETTINGS) settings(); else bluetoothScreen();
 }
 void calibrationScreen() {
   lcd.fillSprite(BG); label("Raak het kruis aan",14,5,CYAN);
@@ -203,15 +234,20 @@ void playTrack(int i) {
   selected=(i+count)%count;
   source=new AudioFileSourceSD(paths[selected].c_str());
   if(!source || !source->isOpen()) {stopTrack(); return;}
-  output=new AudioOutputI2S(0,AudioOutputI2S::INTERNAL_DAC);
-  output->SetOutputModeMono(true);
-  output->SetGain(volume/100.0f);
+  if(useBluetooth) {
+    if(!btAudio::connected()) {stopTrack(); return;}
+    output=new btAudio::PcmOutput();
+  } else {
+    auto *dac=new AudioOutputI2S(0,AudioOutputI2S::INTERNAL_DAC);
+    dac->SetOutputModeMono(true); output=dac;
+  }
+  currentGain=0; output->SetGain(0);
   String ext=paths[selected]; ext.toLowerCase();
   if(ext.endsWith(".mp3")) decoder=new AudioGeneratorMP3();
   else decoder=new AudioGeneratorWAV();
   if(!decoder->begin(source,output)) {stopTrack(); return;}
   // The CYD speaker amplifier is connected to DAC2 (GPIO26).
-  i2s_set_dac_mode(I2S_DAC_CHANNEL_RIGHT_EN);
+  if(!useBluetooth) i2s_set_dac_mode(I2S_DAC_CHANNEL_RIGHT_EN);
 }
 void scanDir(const char *dir) {
   File root=SD.open(dir);
@@ -258,14 +294,44 @@ void tap(int x,int y) {
       library();
     } else if(!count && y>=110 && y<160) {scanCard(); library();}
   } else if(screen==SETTINGS) {
-    if(y>=60 && y<105) {
-      if(x<90) volume=max(0,volume-10);
-      if(x>230) volume=min(100,volume+10);
-      if(output) output->SetGain(volume/100.0f);
+    if(y>=43 && y<78) {
+      if(x<90) volume=max(0,volume-5);
+      if(x>230) volume=min(100,volume+5);
       prefs.putInt("volume",volume); settings();
-    } else if(y>=110 && y<150) startCalibration();
-    else if(y>=152 && y<195) {scanCard(); settings();}
+    } else if(y>=80 && y<115) {
+      bool next=x>=160;
+      if(next!=useBluetooth) {
+        stopTrack(); useBluetooth=next; prefs.putBool("bt",next);
+        if(next) {btAudio::start(); if(!btAudio::connected()) screen=BLUETOOTH;}
+        else if(btAudio::connected()) btAudio::radio->disconnect();
+      }
+      render();
+    } else if(y>=117 && y<148) {
+      btAudio::start(); screen=BLUETOOTH; btPage=0; render();
+    } else if(y>=149 && y<176) startCalibration();
+    else if(y>=177 && y<202) {scanCard(); settings();}
+  } else if(screen==BLUETOOTH) {
+    if(y>=48 && y<183) {
+      int i=btPage*4+(y-48)/34;
+      if(i<btCount && (y-48)/34<4) {
+        stopTrack(); btAudio::choose(btDevices[i]);
+        prefs.putBytes("btaddr",btDevices[i].addr,6);
+        useBluetooth=true; prefs.putBool("bt",true);
+        screen=SETTINGS; render();
+      }
+    } else if(y>=184) {
+      if(x<105 && btPage>0) btPage--;
+      if(x>215 && (btPage+1)*4<btCount) btPage++;
+      bluetoothScreen();
+    }
   }
+}
+void animatePress(int x,int y) {
+  // Highlight the touched control in the buffered frame.
+  int l=max(0,x-15), t=max(0,y-10);
+  int w=min(30,320-l), h=min(20,240-t);
+  lcd.drawRoundRect(l,t,w,h,5,CYAN);
+  lcd.pushSprite(l,t,l,t,w,h);
 }
 }
 
@@ -285,6 +351,15 @@ void setup() {
   lcd.setTextWrap(false);
   prefs.begin("nekopod",false);
   volume=constrain(prefs.getInt("volume",65),0,100);
+  volume=(volume/5)*5;
+  useBluetooth=prefs.getBool("bt",false);
+  if(useBluetooth) {
+    uint8_t addr[6];
+    if(prefs.getBytesLength("btaddr")==6) {
+      prefs.getBytes("btaddr",addr,6); btAudio::restore(addr);
+    }
+    btAudio::start();
+  }
   shuffle=prefs.getBool("shuffle",false); repeatAll=prefs.getBool("repeat",false);
   bool hasCal=prefs.getBytesLength("cal")==sizeof(cal);
   if(hasCal) prefs.getBytes("cal",&cal,sizeof(cal));
@@ -292,6 +367,20 @@ void setup() {
   if(hasCal) render(); else startCalibration();
 }
 void loop() {
+  if(output && millis()-gainTick>=12) {
+    gainTick=millis();
+    float goal=powf(volume/100.0f,1.6f)*0.9f;
+    if(currentGain<goal) currentGain=min(goal,currentGain+0.015f);
+    else if(currentGain>goal) currentGain=max(goal,currentGain-0.015f);
+    output->SetGain(currentGain);
+  }
+  uint32_t rev=0;
+  int n=btAudio::snapshot(btDevices,rev);
+  bool connected=btAudio::connected();
+  if(n!=btCount || rev!=btRevision || connected!=lastConnected) {
+    btCount=n; btRevision=rev; lastConnected=connected;
+    if(screen==BLUETOOTH || screen==SETTINGS) render();
+  }
   if(decoder && !paused) {
     if(!decoder->isRunning() || !decoder->loop()) {
       int next=selected+1;
@@ -315,12 +404,20 @@ void loop() {
       } else calibrationScreen();
     } else {
       int x=round(cal.a*rx+cal.b*ry+cal.c), y=round(cal.d*rx+cal.e*ry+cal.f);
-      if(x>=0 && x<320 && y>=0 && y<240) tap(x,y);
+      if(x>=0 && x<320 && y>=0 && y<240 && !pendingTap) {
+        animatePress(x,y); pendingX=x; pendingY=y;
+        pendingTap=true; tapTime=millis();
+      }
     }
   }
   if(!down && held) {
     if(!releaseStarted) releaseStarted=millis();
     else if(millis()-releaseStarted>45) {held=false; releaseStarted=0;}
+  }
+  if(pendingTap && millis()-tapTime>=75) {
+    pendingTap=false; tap(pendingX,pendingY);
+    // Restore any highlight left on the old screen.
+    if(!calibrating) render();
   }
   if(screen==PLAYER && !calibrating && millis()-lastProgress>800) {
     lastProgress=millis();
