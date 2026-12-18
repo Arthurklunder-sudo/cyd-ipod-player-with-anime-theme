@@ -1,0 +1,31 @@
+name: Publish beta 0.6 release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-beta-0.6.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: |
+            ## Webflash
+            [Installeer NekoPod beta 0.6](https://arthurklunder-sudo.github.io/cyd-ipod-player-with-anime-theme/)
+
+            ## Geluidsaanpassing
+            - De maximale versterking van de interne speaker is verlaagd van 85% naar 25% van het digitale niveau.
+            - De Bluetooth-uitvoer behoudt het eerdere niveau.
+            - De geleidelijke volumeverandering en toonfilters blijven beschikbaar.
+
+            ## Installatie
+            Open de webinstaller in Chrome of Edge op een computer. Flashen kan bestaande gegevens op de ESP32 wissen. Kalibreer daarna het touchscreen.
+
+            De firmware is gebouwd voor de CYD 2USB met ST7789. Het geluidsniveau is nog niet op een fysiek bord gemeten.
+        run: |
+          gh release create beta-0.6 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "beta 0.6" --prerelease --notes "$RELEASE_NOTES"
