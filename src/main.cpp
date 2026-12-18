@@ -11,7 +11,8 @@
 #include <math.h>
 
 namespace {
-TFT_eSPI lcd;
+TFT_eSPI panel;
+TFT_eSprite lcd(&panel);
 Preferences prefs;
 constexpr int TCLK=25, TIN=32, TOUT=39, TCS=33, TIRQ=36;
 constexpr int SDCS=5, BL=21;
@@ -28,6 +29,8 @@ AudioFileSourceSD *source=nullptr;
 AudioOutputI2S *output=nullptr;
 AudioGenerator *decoder=nullptr;
 uint32_t lastProgress=0;
+uint32_t releaseStarted=0;
+int drawnPercent=-1;
 struct Calibration { float a,b,c,d,e,f; };
 Calibration cal{};
 int samples[3][2], calStep=0;
@@ -92,7 +95,7 @@ void mascot(int x,int y) {
   lcd.fillCircle(x+12,y+15,2,CYAN); lcd.fillCircle(x+92,y+89,2,PINK);
 }
 void header(const String &name) {
-  lcd.fillScreen(BG); lcd.fillRect(0,0,320,30,PANEL);
+  lcd.fillSprite(BG); lcd.fillRect(0,0,320,30,PANEL);
   label("NEKO / POD",10,5,CYAN);
   label(name,205,5,INK);
 }
@@ -104,14 +107,21 @@ void nav() {
     if(screen==i) lcd.drawFastHLine(x+20,205,62,PINK);
     label(names[i],x+16,212,screen==i?CYAN:MUTED);
   }
+  lcd.pushSprite(0,0);
 }
-void progress() {
+int trackPercent() {
   int pct=0;
   if(source && source->getSize()) pct=min(100,(int)((uint64_t)source->getPos()*100/source->getSize()));
+  return pct;
+}
+void progress(bool flush=false) {
+  int pct=trackPercent();
+  drawnPercent=pct;
   lcd.fillRoundRect(125,112,183,7,3,LINE);
   if(pct>0) lcd.fillRoundRect(125,112,max(6,183*pct/100),7,3,CYAN);
   lcd.fillRect(125,123,180,17,BG);
   label(source ? String(pct)+"%" : "Klaar",125,123,MUTED,1);
+  if(flush) lcd.pushSprite(125,112,125,112,183,28);
 }
 void player() {
   header("Speler"); mascot(8,38);
@@ -161,10 +171,11 @@ void render() {
   if(screen==PLAYER) player(); else if(screen==LIBRARY) library(); else settings();
 }
 void calibrationScreen() {
-  lcd.fillScreen(BG); label("Raak het kruis aan",14,5,CYAN);
+  lcd.fillSprite(BG); label("Raak het kruis aan",14,5,CYAN);
   int x=targets[calStep][0],y=targets[calStep][1];
   lcd.drawCircle(x,y,12,PINK); lcd.drawFastHLine(x-15,y,31,INK);
   lcd.drawFastVLine(x,y-15,31,INK);
+  lcd.pushSprite(0,0);
 }
 void startCalibration() {calibrating=true; calStep=0; calibrationScreen();}
 bool solve() {
@@ -223,7 +234,9 @@ void scanCard() {
 }
 void tap(int x,int y) {
   if(y>=202) {
-    screen=x<107?PLAYER:x<213?LIBRARY:SETTINGS; render(); return;
+    Screen next=x<107?PLAYER:x<213?LIBRARY:SETTINGS;
+    if(screen!=next) {screen=next; render();}
+    return;
   }
   if(screen==PLAYER && y>=140 && y<168 && x>=120) {
     if(x<215) {shuffle=!shuffle; prefs.putBool("shuffle",shuffle);}
@@ -262,7 +275,14 @@ void setup() {
   pinMode(TCS,OUTPUT); digitalWrite(TCS,HIGH);
   pinMode(TCLK,OUTPUT); digitalWrite(TCLK,LOW);
   pinMode(TIN,OUTPUT); pinMode(TOUT,INPUT); pinMode(TIRQ,INPUT);
-  lcd.init(); lcd.setRotation(1); lcd.setTextWrap(false);
+  panel.init(); panel.setRotation(1);
+  lcd.setColorDepth(8);
+  if(!lcd.createSprite(320,240)) {
+    panel.fillScreen(TFT_BLACK);
+    panel.setTextColor(TFT_WHITE); panel.drawString("Geheugen tekort",10,10,2);
+    while(true) delay(1000);
+  }
+  lcd.setTextWrap(false);
   prefs.begin("nekopod",false);
   volume=constrain(prefs.getInt("volume",65),0,100);
   shuffle=prefs.getBool("shuffle",false); repeatAll=prefs.getBool("repeat",false);
@@ -284,6 +304,7 @@ void loop() {
   }
   int rx,ry;
   bool down=rawTouch(rx,ry);
+  if(down) releaseStarted=0;
   if(down && !held) {
     held=true;
     if(calibrating) {
@@ -297,9 +318,13 @@ void loop() {
       if(x>=0 && x<320 && y>=0 && y<240) tap(x,y);
     }
   }
-  if(!down) held=false;
+  if(!down && held) {
+    if(!releaseStarted) releaseStarted=millis();
+    else if(millis()-releaseStarted>45) {held=false; releaseStarted=0;}
+  }
   if(screen==PLAYER && !calibrating && millis()-lastProgress>800) {
-    lastProgress=millis(); progress();
+    lastProgress=millis();
+    if(trackPercent()!=drawnPercent) progress(true);
   }
   delay(2);
 }
