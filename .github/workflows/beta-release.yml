@@ -2,13 +2,17 @@ name: Build and publish Beta 01
 
 on:
   push:
-    tags:
-      - "beta-0.1"
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
   pages: write
   id-token: write
+
+concurrency:
+  group: beta-01-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -17,9 +21,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
-      - name: Install PlatformIO
-        run: pip install platformio
+          python-version: "3.12"
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip platformio esptool
       - name: Build firmware
         run: pio run -e cyd_2usb
       - name: Merge ESP32 flash image
@@ -37,18 +42,24 @@ jobs:
         run: |
           mkdir -p site
           cp webflash/index.html webflash/manifest.json site/
-      - name: Upload firmware artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: beta-01-firmware
-          path: firmware-merged.bin
-      - name: Publish GitHub Release
+          cp firmware-merged.bin site/
+          sed -i 's#https://github.com/Arthurklunder-sudo/cyd-ipod-player-with-anime-theme/releases/download/beta-0.1/firmware-merged.bin#firmware-merged.bin#' site/manifest.json
+      - name: Upload firmware to Beta 01 release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: beta-0.1
           name: Beta 01
           prerelease: true
-          generate_release_notes: true
+          body: |
+            ## CYD iPod Player — Beta 0.1
+
+            **Made by AI 🤖**
+
+            [Open the Web Flasher](https://arthurklunder-sudo.github.io/cyd-ipod-player-with-anime-theme/)
+
+            Connect your ESP32 CYD 2USB using Chrome or Edge, then press Install.
+
+            This is an early beta. Hardware compatibility and audio output still need physical testing.
           files: firmware-merged.bin
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
