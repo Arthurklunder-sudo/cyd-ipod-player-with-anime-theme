@@ -21,6 +21,7 @@ constexpr int MAX_TRACKS=80;
 String paths[MAX_TRACKS];
 int count=0, selected=0, listPage=0, volume=65;
 bool cardReady=false, paused=false, calibrating=false, held=false;
+bool shuffle=false, repeatAll=false;
 enum Screen { PLAYER, LIBRARY, SETTINGS };
 Screen screen=PLAYER;
 AudioFileSourceSD *source=nullptr;
@@ -119,6 +120,10 @@ void player() {
         (cardReady?"Geen muziek":"Plaats microSD"),125,67,MUTED,1);
   label("ANIME EDITION",125,86,PINK,1);
   progress();
+  box(125,143,86,22,shuffle?CARD:PANEL);
+  box(219,143,89,22,repeatAll?CARD:PANEL);
+  label(shuffle?"Shuffle ON":"Shuffle",134,149,shuffle?CYAN:MUTED,1);
+  label(repeatAll?"Herhaal ON":"Herhaal",228,149,repeatAll?CYAN:MUTED,1);
   box(8,171,94,28); label("< Vorige",19,175);
   box(108,171,103,28,CARD); label(decoder&&!paused?"Pauze":"Speel",124,175,CYAN);
   box(217,171,95,28); label("Volgende >",222,175);
@@ -220,7 +225,11 @@ void tap(int x,int y) {
   if(y>=202) {
     screen=x<107?PLAYER:x<213?LIBRARY:SETTINGS; render(); return;
   }
-  if(screen==PLAYER && y>=163) {
+  if(screen==PLAYER && y>=140 && y<168 && x>=120) {
+    if(x<215) {shuffle=!shuffle; prefs.putBool("shuffle",shuffle);}
+    else {repeatAll=!repeatAll; prefs.putBool("repeat",repeatAll);}
+    player();
+  } else if(screen==PLAYER && y>=163) {
     if(x<105) playTrack(selected-1);
     else if(x>214) playTrack(selected+1);
     else if(decoder) paused=!paused;
@@ -256,6 +265,7 @@ void setup() {
   lcd.init(); lcd.setRotation(1); lcd.setTextWrap(false);
   prefs.begin("nekopod",false);
   volume=constrain(prefs.getInt("volume",65),0,100);
+  shuffle=prefs.getBool("shuffle",false); repeatAll=prefs.getBool("repeat",false);
   bool hasCal=prefs.getBytesLength("cal")==sizeof(cal);
   if(hasCal) prefs.getBytes("cal",&cal,sizeof(cal));
   scanCard();
@@ -264,8 +274,11 @@ void setup() {
 void loop() {
   if(decoder && !paused) {
     if(!decoder->isRunning() || !decoder->loop()) {
-      int next=selected+1; stopTrack();
+      int next=selected+1;
+      if(shuffle && count>1) next=(selected+1+random(count-1))%count;
+      stopTrack();
       if(next<count) playTrack(next);
+      else if(repeatAll && count) playTrack(0);
       if(screen==PLAYER && !calibrating) player();
     }
   }
