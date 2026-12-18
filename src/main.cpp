@@ -10,6 +10,7 @@
 #include <driver/i2s.h>
 #include <math.h>
 #include "bt_audio.h"
+#include "audio_tone.h"
 
 namespace {
 TFT_eSPI panel;
@@ -42,6 +43,18 @@ bool pendingTap=false;
 bool tapAnimated=false;
 int pendingX=0,pendingY=0;
 uint32_t tapTime=0;
+// Keep the I2S driver owned by the DAC object until its destructor runs.
+// The library's default stop() clears i2sOn before the destructor can uninstall.
+class SpeakerOutput : public AudioOutputI2S {
+public:
+  SpeakerOutput() : AudioOutputI2S(0,AudioOutputI2S::INTERNAL_DAC) {
+    SetOutputModeMono(true);
+  }
+  bool stop() override {
+    i2s_zero_dma_buffer(I2S_NUM_0);
+    return true;
+  }
+};
 struct Calibration { float a,b,c,d,e,f; };
 Calibration cal{};
 int samples[3][2], calStep=0;
@@ -236,13 +249,14 @@ void playTrack(int i) {
   selected=(i+count)%count;
   source=new AudioFileSourceSD(paths[selected].c_str());
   if(!source || !source->isOpen()) {stopTrack(); return;}
+  AudioOutput *sink=nullptr;
   if(useBluetooth) {
     if(!btAudio::connected()) {stopTrack(); return;}
-    output=new btAudio::PcmOutput();
+    sink=new btAudio::PcmOutput();
   } else {
-    auto *dac=new AudioOutputI2S(0,AudioOutputI2S::INTERNAL_DAC);
-    dac->SetOutputModeMono(true); output=dac;
+    sink=new SpeakerOutput();
   }
+  output=new ToneOutput(sink);
   currentGain=0; output->SetGain(0);
   String ext=paths[selected]; ext.toLowerCase();
   if(ext.endsWith(".mp3")) decoder=new AudioGeneratorMP3();
@@ -401,7 +415,7 @@ void loop() {
   }
   if(output && millis()-gainTick>=12) {
     gainTick=millis();
-    float goal=powf(volume/100.0f,1.6f)*0.9f;
+    float goal=powf(volume/100.0f,1.25f)*0.85f;
     if(currentGain<goal) currentGain=min(goal,currentGain+0.015f);
     else if(currentGain>goal) currentGain=max(goal,currentGain-0.015f);
     output->SetGain(currentGain);
@@ -421,6 +435,12 @@ void loop() {
       if(next<count) playTrack(next);
       else if(repeatAll && count) playTrack(0);
       if(screen==PLAYER && !calibrating) player();
+    }
+  }
+  if(decoder && paused && output) {
+    for(int i=0;i<128;i++) {
+      int16_t silence[2]={0,0};
+      if(!output->ConsumeSample(silence)) break;
     }
   }
   int rx,ry;
