@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CYD iPod Player — Web Flasher</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#111426;color:#f4f3ff}
+    body{max-width:680px;margin:8vh auto;padding:24px}
+    main{background:#20243b;border:1px solid #8794d5;border-radius:22px;padding:28px}
+    h1{color:#c9e8ff}p{line-height:1.6;color:#d9d8ee}
+    .tag{color:#ffbfe0;font-weight:700}
+    esp-web-install-button{display:block;margin:28px 0}
+    esp-web-install-button button{background:#f2b9df;color:#24172a;border:0;border-radius:14px;padding:16px 24px;font-size:18px;font-weight:700;cursor:pointer}
+    small{color:#aaaecb}
+  </style>
+</head>
+<body><main>
+  <h1>🎵 CYD iPod Player</h1>
+  <p class="tag">Beta 0.1 · Made by AI 🤖</p>
+  <p>Flash de beta-firmware naar je ESP32 CYD 2USB. Gebruik Chrome of Edge op een computer en sluit het bord aan met een USB-A-naar-USB-kabel.</p>
+  <esp-web-install-button manifest="manifest.json"></esp-web-install-button>
+  <p><small>Waarschuwing: flashen vervangt de huidige firmware. Koppel alleen je CYD-bord aan en onderbreek het flashen niet.</small></p>
+  <p><small>Na het flashen: plaats MP3-bestanden direct in de hoofdmap (/) van een FAT32 microSD-kaart.</small></p>
+</main></body></html>
