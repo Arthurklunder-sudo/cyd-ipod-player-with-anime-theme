@@ -34,6 +34,7 @@ uint32_t lastProgress=0;
 uint32_t releaseStarted=0;
 int drawnPercent=-1;
 bool useBluetooth=false;
+bool fadingPause=false, speakerSuspended=false;
 float currentGain=0;
 uint32_t gainTick=0,btRevision=0;
 bool lastConnected=false;
@@ -54,7 +55,25 @@ public:
     i2s_zero_dma_buffer(I2S_NUM_0);
     return true;
   }
+  void suspend() {
+    // Hold the analog output at its midpoint while the I2S stream is stopped.
+    i2s_stop(I2S_NUM_0);
+    i2s_set_dac_mode(I2S_DAC_CHANNEL_DISABLE);
+    dacWrite(26,128);
+  }
+  void resume() {
+    // Prime the DMA queue with signed silence before reconnecting the DAC.
+    i2s_start(I2S_NUM_0);
+    uint32_t center[128];
+    for(auto &s:center) s=0x80008000;
+    for(int i=0;i<10;i++) {
+      size_t written=0;
+      if(i2s_write(I2S_NUM_0,center,sizeof(center),&written,pdMS_TO_TICKS(50))!=ESP_OK) break;
+    }
+    i2s_set_dac_mode(I2S_DAC_CHANNEL_RIGHT_EN);
+  }
 };
+SpeakerOutput *speaker=nullptr;
 struct Calibration { float a,b,c,d,e,f; };
 Calibration cal{};
 int samples[3][2], calStep=0;
@@ -241,7 +260,7 @@ void stopTrack() {
   if(decoder) {decoder->stop(); delete decoder; decoder=nullptr;}
   if(source) {delete source; source=nullptr;}
   if(output) {output->stop(); delete output; output=nullptr;}
-  paused=false;
+  speaker=nullptr; paused=false; fadingPause=false; speakerSuspended=false;
 }
 void playTrack(int i) {
   stopTrack();
@@ -254,7 +273,7 @@ void playTrack(int i) {
     if(!btAudio::connected()) {stopTrack(); return;}
     sink=new btAudio::PcmOutput();
   } else {
-    sink=new SpeakerOutput();
+    speaker=new SpeakerOutput(); sink=speaker;
   }
   output=new ToneOutput(sink);
   currentGain=0; output->SetGain(0);
@@ -297,7 +316,17 @@ void tap(int x,int y) {
   } else if(screen==PLAYER && y>=163) {
     if(x<105) playTrack(selected-1);
     else if(x>214) playTrack(selected+1);
-    else if(decoder) paused=!paused;
+    else if(decoder) {
+      paused=!paused;
+      if(paused) fadingPause=true;
+      else {
+        fadingPause=false;
+        if(speaker && speakerSuspended) {
+          speaker->resume(); speakerSuspended=false;
+          currentGain=0; output->SetGain(0);
+        }
+      }
+    }
     else playTrack(selected);
     player();
   } else if(screen==LIBRARY) {
@@ -418,10 +447,14 @@ void loop() {
     // The small onboard amplifier needs substantially more headroom.
     // Keep Bluetooth's digital output level independent of the speaker.
     const float maxGain=useBluetooth?0.85f:0.25f;
-    float goal=powf(volume/100.0f,1.25f)*maxGain;
+    float goal=paused?0.0f:powf(volume/100.0f,1.25f)*maxGain;
     if(currentGain<goal) currentGain=min(goal,currentGain+0.015f);
     else if(currentGain>goal) currentGain=max(goal,currentGain-0.015f);
     output->SetGain(currentGain);
+  }
+  if(paused && fadingPause && currentGain<=0.0f) {
+    fadingPause=false;
+    if(speaker) {speaker->suspend(); speakerSuspended=true;}
   }
   uint32_t rev=0;
   int n=btAudio::snapshot(btDevices,rev);
@@ -430,8 +463,12 @@ void loop() {
     btCount=n; btRevision=rev; lastConnected=connected;
     if(screen==BLUETOOTH || screen==SETTINGS) render();
   }
-  if(decoder && !paused) {
+  if(decoder && (!paused || fadingPause)) {
     if(!decoder->isRunning() || !decoder->loop()) {
+      if(paused) {
+        stopTrack(); if(screen==PLAYER && !calibrating) player();
+        return;
+      }
       int next=selected+1;
       if(shuffle && count>1) next=(selected+1+random(count-1))%count;
       stopTrack();
@@ -440,7 +477,7 @@ void loop() {
       if(screen==PLAYER && !calibrating) player();
     }
   }
-  if(decoder && paused && output) {
+  if(decoder && paused && !fadingPause && output && !speaker) {
     for(int i=0;i<128;i++) {
       int16_t silence[2]={0,0};
       if(!output->ConsumeSample(silence)) break;
