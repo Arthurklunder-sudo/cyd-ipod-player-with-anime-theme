@@ -39,6 +39,7 @@ bool lastConnected=false;
 btAudio::Device btDevices[8];
 int btCount=0,btPage=0;
 bool pendingTap=false;
+bool tapAnimated=false;
 int pendingX=0,pendingY=0;
 uint32_t tapTime=0;
 struct Calibration { float a,b,c,d,e,f; };
@@ -137,7 +138,8 @@ void progress(bool flush=false) {
 void player() {
   header("Speler"); mascot(8,38);
   label(shortText(title(selected),16),125,39,INK);
-  label(count ? (paused?"Gepauzeerd":decoder?"Speelt":"Geselecteerd") :
+  label(useBluetooth && !btAudio::connected() ? "Bluetooth niet verbonden" :
+        count ? (paused?"Gepauzeerd":decoder?"Speelt":"Geselecteerd") :
         (cardReady?"Geen muziek":"Plaats microSD"),125,67,MUTED,1);
   label("ANIME EDITION",125,86,PINK,1);
   progress();
@@ -302,8 +304,16 @@ void tap(int x,int y) {
       bool next=x>=160;
       if(next!=useBluetooth) {
         stopTrack(); useBluetooth=next; prefs.putBool("bt",next);
-        if(next) {btAudio::start(); if(!btAudio::connected()) screen=BLUETOOTH;}
-        else if(btAudio::connected()) btAudio::radio->disconnect();
+        if(next) {
+          uint8_t addr[6];
+          if(prefs.getBytesLength("btaddr")==6) {
+            prefs.getBytes("btaddr",addr,6); btAudio::restore(addr);
+          }
+          btAudio::start(); if(!btAudio::connected()) screen=BLUETOOTH;
+        } else if(btAudio::active()) {
+          // Restart the Bluetooth stack cleanly when returning to the DAC.
+          ESP.restart();
+        }
       }
       render();
     } else if(y>=117 && y<148) {
@@ -314,10 +324,10 @@ void tap(int x,int y) {
     if(y>=48 && y<183) {
       int i=btPage*4+(y-48)/34;
       if(i<btCount && (y-48)/34<4) {
-        stopTrack(); btAudio::choose(btDevices[i]);
+        stopTrack();
         prefs.putBytes("btaddr",btDevices[i].addr,6);
         useBluetooth=true; prefs.putBool("bt",true);
-        screen=SETTINGS; render();
+        ESP.restart();
       }
     } else if(y>=184) {
       if(x<105 && btPage>0) btPage--;
@@ -326,11 +336,30 @@ void tap(int x,int y) {
     }
   }
 }
-void animatePress(int x,int y) {
-  // Highlight the touched control in the buffered frame.
-  int l=max(0,x-15), t=max(0,y-10);
-  int w=min(30,320-l), h=min(20,240-t);
-  lcd.drawRoundRect(l,t,w,h,5,CYAN);
+void animatePress(int x,int y,bool inset=false) {
+  int l=0,t=0,w=0,h=0;
+  if(y>=204) {l=x<107?3:x<213?109:215; t=204; w=102; h=33;}
+  else if(screen==PLAYER && y>=171 && y<200) {
+    if(x<105) {l=8;w=94;} else if(x>214) {l=217;w=95;}
+    else {l=108;w=103;}
+    t=171;h=28;
+  } else if(screen==PLAYER && y>=140 && y<168 && x>=125) {
+    l=x<215?125:219; t=143; w=x<215?86:89; h=22;
+  } else if(screen==SETTINGS) {
+    if(y>=45 && y<78 && (x<90 || x>230)) {
+      l=x<90?15:260;t=45;w=45;h=30;
+    } else if(y>=82 && y<112) {l=x<160?15:165;t=82;w=140;h=30;}
+    else if(y>=119 && y<145) {l=15;t=119;w=290;h=26;}
+    else if(y>=151 && y<174) {l=15;t=151;w=290;h=23;}
+    else if(y>=178 && y<201) {l=15;t=178;w=290;h=23;}
+  } else if(screen==LIBRARY && y>=35 && y<170 && count) {
+    l=8;t=35+((y-35)/34)*34;w=304;h=31;
+  } else if(screen==BLUETOOTH && y>=48 && y<183 && btCount) {
+    l=8;t=48+((y-48)/34)*34;w=304;h=31;
+  }
+  if(!w) return;
+  int d=inset?3:1;
+  lcd.drawRoundRect(l+d,t+d,w-2*d,h-2*d,5,inset?PINK:CYAN);
   lcd.pushSprite(l,t,l,t,w,h);
 }
 }
@@ -367,6 +396,9 @@ void setup() {
   if(hasCal) render(); else startCalibration();
 }
 void loop() {
+  if(useBluetooth && decoder && !btAudio::connected()) {
+    stopTrack(); if(screen==PLAYER && !calibrating) player();
+  }
   if(output && millis()-gainTick>=12) {
     gainTick=millis();
     float goal=powf(volume/100.0f,1.6f)*0.9f;
@@ -406,7 +438,7 @@ void loop() {
       int x=round(cal.a*rx+cal.b*ry+cal.c), y=round(cal.d*rx+cal.e*ry+cal.f);
       if(x>=0 && x<320 && y>=0 && y<240 && !pendingTap) {
         animatePress(x,y); pendingX=x; pendingY=y;
-        pendingTap=true; tapTime=millis();
+        pendingTap=true; tapAnimated=false; tapTime=millis();
       }
     }
   }
@@ -414,7 +446,10 @@ void loop() {
     if(!releaseStarted) releaseStarted=millis();
     else if(millis()-releaseStarted>45) {held=false; releaseStarted=0;}
   }
-  if(pendingTap && millis()-tapTime>=75) {
+  if(pendingTap && !tapAnimated && millis()-tapTime>=35) {
+    animatePress(pendingX,pendingY,true); tapAnimated=true;
+  }
+  if(pendingTap && millis()-tapTime>=90) {
     pendingTap=false; tap(pendingX,pendingY);
     // Restore any highlight left on the old screen.
     if(!calibrating) render();
