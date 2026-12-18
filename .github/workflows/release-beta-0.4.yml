@@ -1,0 +1,35 @@
+name: Publish beta 0.4 release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-beta-0.4.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: |
+            ## Webflash
+            [Installeer NekoPod beta 0.4](https://arthurklunder-sudo.github.io/cyd-ipod-player-with-anime-theme/)
+
+            ## Nieuw in beta 0.4
+            - Knoppen krijgen een gekleurde indrukanimatie.
+            - Volume is instelbaar in stappen van 5%. De geluidssterkte loopt geleidelijk naar het nieuwe niveau.
+            - De volumecurve is aangepast voor meer verschil tussen de standen.
+            - Kies in Instellingen tussen de interne speaker en Bluetooth-audio.
+            - Zoek naar Bluetooth-koptelefoons of speakers en kies het apparaat in de lijst.
+
+            ## Gebruik
+            Zet je audioapparaat in koppelstand. Open Instellingen en tik op Bluetooth koppelen. Kies het apparaat. De speler herstart na het kiezen van een apparaat of bij terugschakelen naar de speaker. Wacht op de Bluetooth-verbinding voordat je muziek afspeelt.
+
+            Gebruik Chrome of Edge op een computer voor webflash. Flashen kan bestaande gegevens op de ESP32 wissen. Kalibreer na installatie het touchscreen en zet MP3- of WAV-bestanden op een FAT32-microSD in de hoofdmap of Music.
+
+            De firmware is succesvol gebouwd voor de CYD 2USB met ST7789. Bluetooth en geluidskwaliteit zijn nog niet op een fysiek bord getest.
+        run: |
+          gh release create beta-0.4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "beta 0.4" --prerelease --notes "$RELEASE_NOTES"
