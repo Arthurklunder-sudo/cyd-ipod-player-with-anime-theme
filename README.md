@@ -1,0 +1,2 @@
+# cyd-ipod-player-with-anime-theme
+A custom anime-themed MP3 player firmware for the ESP32 CYD 2USB touchscreen board. Made by AI.
