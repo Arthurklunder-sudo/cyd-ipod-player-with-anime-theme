@@ -1,9 +1,15 @@
-name: Build and publish Beta 01
+name: Build and publish Beta 0.2
 
 on:
   push:
-    branches: [main]
+    tags:
+      - "beta-*"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to build (for example beta-0.2)"
+        required: true
+        default: "beta-0.2"
 
 permissions:
   contents: write
@@ -11,7 +17,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: beta-01-release
+  group: cyd-player-release
   cancel-in-progress: false
 
 jobs:
@@ -19,12 +25,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install build tools
-        run: |
-          python -m pip install --upgrade pip platformio esptool
+        run: python -m pip install --upgrade pip platformio esptool
       - name: Build firmware
         run: pio run -e cyd_2usb
       - name: Merge ESP32 flash image
@@ -43,23 +50,23 @@ jobs:
           mkdir -p site
           cp webflash/index.html webflash/manifest.json site/
           cp firmware-merged.bin site/
-          sed -i 's#https://github.com/Arthurklunder-sudo/cyd-ipod-player-with-anime-theme/releases/download/beta-0.1/firmware-merged.bin#firmware-merged.bin#' site/manifest.json
-      - name: Upload firmware to Beta 01 release
+          sed -i 's#https://github.com/Arthurklunder-sudo/cyd-ipod-player-with-anime-theme/releases/download/beta-0.2/firmware-merged.bin#firmware-merged.bin#' site/manifest.json
+      - name: Publish firmware to the matching GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: beta-0.1
-          name: Beta 01
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          name: Beta 0.2
           prerelease: true
           body: |
-            ## CYD iPod Player — Beta 0.1
+            ## CYD iPod Player — Beta 0.2
 
             **Made by AI 🤖**
 
-            [Open the Web Flasher](https://arthurklunder-sudo.github.io/cyd-ipod-player-with-anime-theme/)
+            🌐 **[OPEN WEB FLASHER](https://arthurklunder-sudo.github.io/cyd-ipod-player-with-anime-theme/)**
 
-            Connect your ESP32 CYD 2USB using Chrome or Edge, then press Install.
+            Open the Web Flasher link above in Chrome or Edge, connect the CYD 2USB board, and press Install. The flasher manifest points to the firmware file published with this release.
 
-            This is an early beta. Hardware compatibility and audio output still need physical testing.
+            ⚠️ Early beta: the build must pass and the firmware still needs physical testing on the exact CYD 2USB hardware. Do not flash if your board revision differs.
           files: firmware-merged.bin
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
